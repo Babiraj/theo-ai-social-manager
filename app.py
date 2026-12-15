@@ -1,12 +1,21 @@
-
 import streamlit as st
 from datetime import datetime
+from google import genai
 
 st.set_page_config(
     page_title="THEO AI Manager",
     page_icon="🤖",
     layout="wide"
 )
+
+# Read the API key from Streamlit Community Cloud Secrets.
+# Never hard-code the key in this file or commit it to GitHub.
+try:
+    GEMINI_API_KEY = st.secrets.get("GEMINI_API_KEY", "")
+except Exception:
+    GEMINI_API_KEY = ""
+
+gemini_ready = bool(GEMINI_API_KEY)
 
 if "content" not in st.session_state:
     st.session_state.content = []
@@ -48,24 +57,36 @@ if page == "Dashboard":
 
     c1.metric("AI Agents", "6")
     c2.metric("Content Created", len(st.session_state.content))
-    c3.metric("Pending Approval",
-              len(st.session_state.content) - len(st.session_state.approved))
+    c3.metric(
+        "Pending Approval",
+        len(st.session_state.content) - len(st.session_state.approved)
+    )
     c4.metric("Approved", len(st.session_state.approved))
 
     st.subheader("AI Employee Status")
 
     for agent in agents:
-        st.write("🟡", agent, "— Configuration Pending")
+        if agent == "Script Writer" and gemini_ready:
+            st.write("🟢", agent, "— Gemini Connected")
+        else:
+            st.write("🟡", agent, "— Configuration Pending")
 
-    st.info("THEO is ready for initial configuration.")
+    if gemini_ready:
+        st.success("Gemini API key detected. AI Script Writer is ready.")
+    else:
+        st.warning(
+            "Gemini API key not detected. Add GEMINI_API_KEY "
+            "in Streamlit app Settings → Secrets."
+        )
 
 elif page == "Content Studio":
 
     st.header("🎬 AI Content Studio")
+    st.caption("Generate original content with the Gemini AI model.")
 
     topic = st.text_input(
-        "Enter Fitness Topic",
-        placeholder="Example: Muscle Building"
+        "Enter Content Topic",
+        placeholder="Example: Muscle Building for Beginners"
     )
 
     platform = st.selectbox(
@@ -83,77 +104,96 @@ elif page == "Content Studio":
         ["Motivational", "Educational", "Professional", "Powerful"]
     )
 
-    if st.button("Generate Content", type="primary"):
+    language = st.selectbox(
+        "Content Language",
+        ["English", "Hindi", "Hinglish"]
+    )
 
-        if topic.strip():
+    if not gemini_ready:
+        st.info(
+            "Gemini is not connected yet. Check that the Streamlit Secret "
+            "is named GEMINI_API_KEY."
+        )
 
-            hook = f"Want to improve your {topic}? Start here!"
+    if st.button("✨ Generate with Gemini AI", type="primary"):
 
-            script = f"""
-HOOK:
-{hook}
+        if not topic.strip():
+            st.warning("Please enter a topic.")
 
-INTRO:
-Today we are talking about {topic}.
-
-MAIN CONTENT:
-1. Start with the basics.
-2. Stay consistent with your training.
-3. Focus on proper technique.
-4. Track your progress.
-5. Give your body enough recovery.
-
-ENDING:
-Small steps create big results.
-Stay disciplined and keep improving!
-"""
-
-            caption = (
-                f"Your guide to {topic}! "
-                "Stay consistent and keep working."
-            )
-
-            hashtags = (
-                "#Fitness #Gym #Workout "
-                "#MuscleBuilding #Discipline #THEOLOGY0"
-            )
-
-            item = {
-                "topic": topic,
-                "platform": platform,
-                "duration": duration,
-                "tone": tone,
-                "hook": hook,
-                "script": script,
-                "caption": caption,
-                "hashtags": hashtags,
-                "date": datetime.now().strftime("%d-%m-%Y")
-            }
-
-            st.session_state.content.append(item)
-
-            st.success("Content created successfully!")
-
-            st.subheader("Generated Hook")
-            st.write(hook)
-
-            st.subheader("Video Script")
-            st.code(script)
-
-            st.subheader("Caption")
-            st.write(caption)
-
-            st.subheader("Hashtags")
-            st.write(hashtags)
-
-            st.download_button(
-                "Download Script",
-                script + "\n\n" + caption + "\n\n" + hashtags,
-                file_name="theo_script.txt"
+        elif not gemini_ready:
+            st.error(
+                "Gemini API key is missing. Add GEMINI_API_KEY "
+                "in Streamlit Secrets, then reload the app."
             )
 
         else:
-            st.warning("Please enter a topic.")
+            prompt = f"""
+You are the professional AI Script Writer for THEOLOGY0.
+Create original, useful and engaging social media content.
+
+Topic: {topic}
+Platform: {platform}
+Target duration: {duration}
+Style: {tone}
+Language: {language}
+
+Return the result using these exact sections:
+HOOK:
+VIDEO SCRIPT:
+CAPTION:
+HASHTAGS:
+
+Requirements:
+- Match the requested platform, duration, style and language.
+- Make the opening hook attention-grabbing but not misleading.
+- Keep the script suitable for the requested duration.
+- Use clear, natural language and practical information.
+- Do not invent scientific facts, statistics, or personal testimonials.
+- Keep hashtags relevant to the topic.
+"""
+
+            try:
+                with st.spinner("Gemini is creating your content..."):
+                    client = genai.Client(api_key=GEMINI_API_KEY)
+                    response = client.models.generate_content(
+                        model="gemini-2.5-flash",
+                        contents=prompt
+                    )
+
+                    generated_text = (response.text or "").strip()
+
+                    if not generated_text:
+                        st.error(
+                            "Gemini returned an empty response. Please try again."
+                        )
+                    else:
+                        item = {
+                            "topic": topic,
+                            "platform": platform,
+                            "duration": duration,
+                            "tone": tone,
+                            "language": language,
+                            "generated_text": generated_text,
+                            "date": datetime.now().strftime("%d-%m-%Y")
+                        }
+
+                        st.session_state.content.append(item)
+                        st.success("AI content generated successfully!")
+                        st.markdown(generated_text)
+
+                        st.download_button(
+                            "⬇️ Download Generated Content",
+                            generated_text,
+                            file_name="theo_ai_content.txt",
+                            mime="text/plain"
+                        )
+
+            except Exception as e:
+                st.error(
+                    "Gemini request failed. Check your API key, API access, "
+                    "model availability and quota. Technical detail: "
+                    + str(e)
+                )
 
 elif page == "Approval Center":
 
@@ -166,8 +206,10 @@ elif page == "Approval Center":
 
         with st.expander(item["topic"]):
 
-            st.write(item["script"])
-            st.write(item["caption"])
+            st.caption(
+                f'{item["platform"]} · {item["duration"]} · {item["date"]}'
+            )
+            st.write(item["generated_text"])
 
             if i not in st.session_state.approved:
 
@@ -187,9 +229,18 @@ elif page == "AI Agents":
 
         with st.expander(agent):
 
-            st.write("Status: Not Connected")
-            st.write("Integration: Pending")
-            st.write("Configuration: Awaiting Setup")
+            if agent == "Script Writer" and gemini_ready:
+                st.success("Status: Connected to Gemini API")
+                st.write("Can generate scripts, hooks, captions and hashtags.")
+            else:
+                st.write("Status: Not Connected")
+                st.write("Integration: Pending")
+                st.write("Configuration: Awaiting Setup")
+
+    st.caption(
+        "Only the Script Writer is connected in this phase. "
+        "Other agents will be integrated in later development phases."
+    )
 
 elif page == "Analytics":
 
@@ -199,8 +250,8 @@ elif page == "Analytics":
     st.metric("Approved Content", len(st.session_state.approved))
 
     st.info(
-        "Real YouTube analytics will be available "
-        "after API integration."
+        "Real YouTube and social platform analytics will be available "
+        "after their respective API integrations."
     )
 
 elif page == "Settings":
@@ -209,9 +260,15 @@ elif page == "Settings":
 
     st.write("Brand: THEOLOGY0")
     st.write("Niche: Fitness")
-    st.write("Language: English")
+    st.write("Language: English, Hindi and Hinglish")
     st.write("Primary Platform: YouTube")
-    st.write("Version: 1.1")
+
+    if gemini_ready:
+        st.success("Gemini API Secret: Detected")
+    else:
+        st.error("Gemini API Secret: Not detected")
+
+    st.write("Version: 1.2")
 
 st.divider()
 
