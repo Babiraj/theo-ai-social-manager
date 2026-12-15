@@ -23,6 +23,9 @@ if "content" not in st.session_state:
 if "approved" not in st.session_state:
     st.session_state.approved = []
 
+if "research" not in st.session_state:
+    st.session_state.research = None
+
 st.title("🤖 THEO AI SOCIAL MEDIA MANAGER")
 st.caption("Your AI-powered content command center | THEOLOGY0")
 
@@ -33,6 +36,7 @@ page = st.sidebar.radio(
     [
         "Dashboard",
         "Content Studio",
+        "Researcher Agent",
         "Approval Center",
         "AI Agents",
         "Analytics",
@@ -127,6 +131,13 @@ elif page == "Content Studio":
             )
 
         else:
+            research_context = ""
+            if st.session_state.research:
+                research_context = (
+                    "\n\nLATEST RESEARCH NOTES (use only relevant points; do not treat unverified trends as facts):\n"
+                    + st.session_state.research["text"]
+                )
+
             prompt = f"""
 You are the professional AI Script Writer for THEOLOGY0.
 Create original, useful and engaging social media content.
@@ -150,6 +161,7 @@ Requirements:
 - Use clear, natural language and practical information.
 - Do not invent scientific facts, statistics, or personal testimonials.
 - Keep hashtags relevant to the topic.
+{research_context}
 """
 
             try:
@@ -195,6 +207,126 @@ Requirements:
                     + str(e)
                 )
 
+
+elif page == "Researcher Agent":
+
+    st.header("🔎 Researcher Agent")
+    st.caption("Live web-grounded research for fitness content ideas, trends and audience questions.")
+
+    research_topic = st.text_input(
+        "Research topic or niche",
+        value="Fitness and bodybuilding",
+        placeholder="Example: beginner muscle building"
+    )
+    research_region = st.selectbox(
+        "Audience / market",
+        ["India", "Global", "India + Global"]
+    )
+    research_platform = st.selectbox(
+        "Research for platform",
+        ["YouTube Shorts", "Instagram Reels", "YouTube", "All platforms"]
+    )
+
+    st.info("Research uses Gemini with Google Search grounding. Results depend on available public web sources and your Gemini API access.")
+
+    if st.button("🌐 Research trending content ideas", type="primary"):
+        if not gemini_ready:
+            st.error("Gemini API key missing. Check Streamlit Secrets.")
+        elif not research_topic.strip():
+            st.warning("Enter a topic to research.")
+        else:
+            research_prompt = f"""
+You are the Researcher Agent for THEOLOGY0, a fitness and bodybuilding social media brand.
+Use Google Search to research current, publicly available information.
+Research topic: {research_topic}
+Target market: {research_region}
+Target platform: {research_platform}
+
+Return:
+1. Five timely content opportunities. For each, explain the audience question or content gap and why it may be useful.
+2. Five short-video ideas with a strong but honest hook.
+3. Common questions beginners are asking about this topic.
+4. A short section called "What to verify" for claims that need checking.
+
+Rules:
+- Distinguish observed information from your own content suggestions.
+- Do not invent view counts, engagement statistics, viral rankings or dates.
+- Do not promise that any idea will go viral.
+- Avoid unsafe fitness advice and unsupported health claims.
+- Prefer recent and reputable sources; include dates when available.
+- Be concise and practical for a creator.
+"""
+            try:
+                with st.spinner("Researcher Agent is searching the web..."):
+                    client = genai.Client(api_key=GEMINI_API_KEY)
+                    from google.genai import types
+                    response = client.models.generate_content(
+                        model="gemini-3.5-flash-lite",
+                        contents=research_prompt,
+                        config=types.GenerateContentConfig(
+                            tools=[types.Tool(google_search=types.GoogleSearch())]
+                        )
+                    )
+                    research_text = (response.text or "").strip()
+                    if not research_text:
+                        st.error("No research text returned. Please try again.")
+                    else:
+                        sources = []
+                        try:
+                            metadata = response.candidates[0].grounding_metadata
+                            for chunk in (metadata.grounding_chunks or []):
+                                web_source = getattr(chunk, "web", None)
+                                if web_source and getattr(web_source, "uri", None):
+                                    source = {
+                                        "title": getattr(web_source, "title", None) or web_source.uri,
+                                        "url": web_source.uri
+                                    }
+                                    if source not in sources:
+                                        sources.append(source)
+                        except Exception:
+                            sources = []
+
+                        st.session_state.research = {
+                            "topic": research_topic,
+                            "region": research_region,
+                            "platform": research_platform,
+                            "text": research_text,
+                            "sources": sources,
+                            "date": datetime.now().strftime("%d-%m-%Y")
+                        }
+                        st.success("Research completed. You can use these notes in Content Studio.")
+                        st.markdown(research_text)
+                        if sources:
+                            st.subheader("🔗 Web sources")
+                            for source in sources:
+                                st.markdown(f"- [{source['title']}]({source['url']})")
+                        else:
+                            st.caption("No source links were returned in metadata. Verify important claims independently.")
+                        st.download_button(
+                            "⬇️ Download Research",
+                            research_text,
+                            file_name="theo_ai_research.txt",
+                            mime="text/plain"
+                        )
+            except Exception as e:
+                st.error(
+                    "Research request failed. Check model support, API access, quota and Google Search grounding availability. Technical detail: "
+                    + str(e)
+                )
+
+    if st.session_state.research:
+        st.divider()
+        st.subheader("Latest saved research")
+        st.caption(
+            f"{st.session_state.research['topic']} · "
+            f"{st.session_state.research['platform']} · "
+            f"{st.session_state.research['date']}"
+        )
+        st.write("This research will be added as context when you generate content in Content Studio.")
+        if st.button("Clear saved research"):
+            st.session_state.research = None
+            st.rerun()
+
 elif page == "Approval Center":
 
     st.header("📋 Content Approval Center")
@@ -229,7 +361,10 @@ elif page == "AI Agents":
 
         with st.expander(agent):
 
-            if agent == "Script Writer" and gemini_ready:
+            if agent == "Researcher Agent" and gemini_ready:
+                st.success("Status: Ready — Gemini + Google Search grounding")
+                st.write("Can research current fitness topics, content opportunities and audience questions.")
+            elif agent == "Script Writer" and gemini_ready:
                 st.success("Status: Connected to Gemini API")
                 st.write("Can generate scripts, hooks, captions and hashtags.")
             else:
@@ -238,8 +373,8 @@ elif page == "AI Agents":
                 st.write("Configuration: Awaiting Setup")
 
     st.caption(
-        "Only the Script Writer is connected in this phase. "
-        "Other agents will be integrated in later development phases."
+        "Researcher Agent and Script Writer are connected in this phase. "
+        "Competitor Analyst, Video Creator, Video Editor and Publisher Agent remain pending."
     )
 
 elif page == "Analytics":
@@ -268,7 +403,7 @@ elif page == "Settings":
     else:
         st.error("Gemini API Secret: Not detected")
 
-    st.write("Version: 1.2")
+    st.write("Version: 1.3")
 
 st.divider()
 
