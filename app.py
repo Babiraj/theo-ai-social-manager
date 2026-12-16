@@ -70,9 +70,7 @@ if page == "Dashboard":
     st.subheader("AI Employee Status")
 
     for agent in agents:
-        if agent == "Researcher Agent":
-            st.write("🟢", agent, "— Free RSS Research")
-        elif agent == "Script Writer" and gemini_ready:
+        if agent == "Script Writer" and gemini_ready:
             st.write("🟢", agent, "— Gemini Connected")
         else:
             st.write("🟡", agent, "— Configuration Pending")
@@ -212,10 +210,8 @@ Requirements:
 
 elif page == "Researcher Agent":
 
-    from research_engine import research_web_sources
-
     st.header("🔎 Researcher Agent")
-    st.caption("Free public-source research using RSS feeds. No Gemini Search Grounding or API key is required.")
+    st.caption("Live web-grounded research for fitness content ideas, trends and audience questions.")
 
     research_topic = st.text_input(
         "Research topic or niche",
@@ -231,96 +227,92 @@ elif page == "Researcher Agent":
         ["YouTube Shorts", "Instagram Reels", "YouTube", "All platforms"]
     )
 
-    st.info("This free mode reads public Google News and Reddit RSS search results. It reports recent source items, not verified viral rankings or engagement trends.")
+    st.info("Research uses Gemini with Google Search grounding. Results depend on available public web sources and your Gemini API access.")
 
-    if st.button("🌐 Run free research", type="primary"):
-        if not research_topic.strip():
+    if st.button("🌐 Research trending content ideas", type="primary"):
+        if not gemini_ready:
+            st.error("Gemini API key missing. Check Streamlit Secrets.")
+        elif not research_topic.strip():
             st.warning("Enter a topic to research.")
         else:
-            with st.spinner("Researcher Agent is checking public RSS sources..."):
-                region = "India" if research_region in ["India", "India + Global"] else "Global"
-                research_data = research_web_sources(
-                    research_topic.strip(),
-                    region=region,
-                    platform=research_platform,
-                    limit=15
-                )
+            research_prompt = f"""
+You are the Researcher Agent for THEOLOGY0, a fitness and bodybuilding social media brand.
+Use Google Search to research current, publicly available information.
+Research topic: {research_topic}
+Target market: {research_region}
+Target platform: {research_platform}
 
-            results = research_data["results"]
-            errors = research_data["errors"]
+Return:
+1. Five timely content opportunities. For each, explain the audience question or content gap and why it may be useful.
+2. Five short-video ideas with a strong but honest hook.
+3. Common questions beginners are asking about this topic.
+4. A short section called "What to verify" for claims that need checking.
 
-            if results:
-                lines = [
-                    f"THEO AI RESEARCH NOTES — {datetime.now().strftime('%d-%m-%Y')}",
-                    f"Topic: {research_topic}",
-                    f"Audience: {research_region}",
-                    f"Platform: {research_platform}",
-                    "",
-                    "PUBLIC SOURCE FINDINGS (recent RSS items; not a viral ranking):"
-                ]
-                for index, item in enumerate(results, 1):
-                    lines.extend([
-                        f"{index}. {item['title']}",
-                        f"   Source: {item['source']} | Published: {item['published']}",
-                        f"   Link: {item['url']}"
-                    ])
-                lines.extend([
-                    "",
-                    "CONTENT OPPORTUNITIES (editorial suggestions, not measured trends):",
-                    f"1. Explain the most repeated beginner question related to {research_topic}.",
-                    f"2. Create a myth-versus-fact short about {research_topic}; verify every factual claim.",
-                    f"3. Make a practical beginner checklist for {research_topic}.",
-                    f"4. Answer one specific question found in the linked discussions or articles.",
-                    f"5. Compare common beginner mistakes with safer, evidence-based alternatives.",
-                    "",
-                    "VIDEO IDEA STARTERS:",
-                    f"1. '{research_topic}: 3 things beginners should understand'",
-                    f"2. 'One common {research_topic} mistake—and how to avoid it'",
-                    f"3. '{research_topic}: myth vs fact'",
-                    f"4. 'A beginner-friendly step-by-step guide to {research_topic}'",
-                    f"5. 'Questions to ask before following {research_topic} advice'",
-                    "",
-                    "AUDIENCE QUESTION STARTERS (suggested prompts, not measured questions):",
-                    f"- How should a beginner start with {research_topic}?",
-                    f"- Which common mistakes should beginners avoid?",
-                    f"- What should be verified before trying popular advice?",
-                    "",
-                    "WHAT TO VERIFY:",
-                    "- Check the original linked source and publication date.",
-                    "- Verify health, nutrition and exercise claims against reputable evidence.",
-                    "- Do not treat search result frequency as proof of popularity or virality."
-                ])
-                research_text = "\n".join(lines)
-                st.session_state.research = {
-                    "topic": research_topic,
-                    "region": research_region,
-                    "platform": research_platform,
-                    "text": research_text,
-                    "sources": [{"title": item["title"], "url": item["url"]} for item in results],
-                    "date": datetime.now().strftime("%d-%m-%Y")
-                }
-                st.success(f"Research completed: {len(results)} public items collected.")
-                st.markdown("### Public-source findings")
-                for item in results:
-                    st.markdown(
-                        f"- **[{item['title']}]({item['url']})**  \n"
-                        f"  <small>{item['source']} · {item['published']}</small>",
-                        unsafe_allow_html=True
+Rules:
+- Distinguish observed information from your own content suggestions.
+- Do not invent view counts, engagement statistics, viral rankings or dates.
+- Do not promise that any idea will go viral.
+- Avoid unsafe fitness advice and unsupported health claims.
+- Prefer recent and reputable sources; include dates when available.
+- Be concise and practical for a creator.
+"""
+            try:
+                with st.spinner("Researcher Agent is searching the web..."):
+                    client = genai.Client(api_key=GEMINI_API_KEY)
+                    from google.genai import types
+                    response = client.models.generate_content(
+                        model="gemini-3.5-flash-lite",
+                        contents=research_prompt,
+                        config=types.GenerateContentConfig(
+                            tools=[types.Tool(google_search=types.GoogleSearch())]
+                        )
                     )
-                st.markdown("### Content opportunities and video starters")
-                st.markdown(research_text.split("CONTENT OPPORTUNITIES", 1)[1])
-                st.download_button(
-                    "⬇️ Download Research Notes",
-                    research_text,
-                    file_name="theo_ai_research.txt",
-                    mime="text/plain"
+                    research_text = (response.text or "").strip()
+                    if not research_text:
+                        st.error("No research text returned. Please try again.")
+                    else:
+                        sources = []
+                        try:
+                            metadata = response.candidates[0].grounding_metadata
+                            for chunk in (metadata.grounding_chunks or []):
+                                web_source = getattr(chunk, "web", None)
+                                if web_source and getattr(web_source, "uri", None):
+                                    source = {
+                                        "title": getattr(web_source, "title", None) or web_source.uri,
+                                        "url": web_source.uri
+                                    }
+                                    if source not in sources:
+                                        sources.append(source)
+                        except Exception:
+                            sources = []
+
+                        st.session_state.research = {
+                            "topic": research_topic,
+                            "region": research_region,
+                            "platform": research_platform,
+                            "text": research_text,
+                            "sources": sources,
+                            "date": datetime.now().strftime("%d-%m-%Y")
+                        }
+                        st.success("Research completed. You can use these notes in Content Studio.")
+                        st.markdown(research_text)
+                        if sources:
+                            st.subheader("🔗 Web sources")
+                            for source in sources:
+                                st.markdown(f"- [{source['title']}]({source['url']})")
+                        else:
+                            st.caption("No source links were returned in metadata. Verify important claims independently.")
+                        st.download_button(
+                            "⬇️ Download Research",
+                            research_text,
+                            file_name="theo_ai_research.txt",
+                            mime="text/plain"
+                        )
+            except Exception as e:
+                st.error(
+                    "Research request failed. Check model support, API access, quota and Google Search grounding availability. Technical detail: "
+                    + str(e)
                 )
-            else:
-                st.warning("No RSS results were returned. Try a broader topic or retry later.")
-            if errors:
-                with st.expander("Source connection details"):
-                    for error in errors:
-                        st.caption(error)
 
     if st.session_state.research:
         st.divider()
@@ -330,7 +322,7 @@ elif page == "Researcher Agent":
             f"{st.session_state.research['platform']} · "
             f"{st.session_state.research['date']}"
         )
-        st.write("These notes are automatically added as context in Content Studio.")
+        st.write("This research will be added as context when you generate content in Content Studio.")
         if st.button("Clear saved research"):
             st.session_state.research = None
             st.rerun()
@@ -369,9 +361,9 @@ elif page == "AI Agents":
 
         with st.expander(agent):
 
-            if agent == "Researcher Agent":
-                st.success("Status: Free RSS Research Mode")
-                st.write("Collects public Google News and Reddit RSS items without Gemini Search Grounding.")
+            if agent == "Researcher Agent" and gemini_ready:
+                st.success("Status: Ready — Gemini + Google Search grounding")
+                st.write("Can research current fitness topics, content opportunities and audience questions.")
             elif agent == "Script Writer" and gemini_ready:
                 st.success("Status: Connected to Gemini API")
                 st.write("Can generate scripts, hooks, captions and hashtags.")
@@ -411,7 +403,7 @@ elif page == "Settings":
     else:
         st.error("Gemini API Secret: Not detected")
 
-    st.write("Version: 1.4")
+    st.write("Version: 1.3")
 
 st.divider()
 
