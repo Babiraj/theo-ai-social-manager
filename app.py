@@ -27,7 +27,7 @@ if "research" not in st.session_state:
     st.session_state.research = None
 
 st.title("🤖 THEO AI SOCIAL MEDIA MANAGER")
-st.caption("Your AI-powered content command center | THEOLOGY0")
+st.caption("Your AI-powered content command center | THEOLOGY0 | v1.5")
 
 st.sidebar.title("THEO CONTROL")
 
@@ -136,7 +136,7 @@ elif page == "Content Studio":
             research_context = ""
             if st.session_state.research:
                 research_context = (
-                    "\n\nLATEST RESEARCH NOTES (use only relevant points; do not treat unverified trends as facts):\n"
+                    "\n\nLATEST RESEARCH NOTES (prioritize high-relevance items; keyword scores are not popularity or credibility scores; verify claims at original sources):\n"
                     + st.session_state.research["text"]
                 )
 
@@ -238,7 +238,7 @@ elif page == "Researcher Agent":
             st.warning("Enter a topic to research.")
         else:
             with st.spinner("Researcher Agent is checking public RSS sources..."):
-                region = "India" if research_region in ["India", "India + Global"] else "Global"
+                region = research_region
                 research_data = research_web_sources(
                     research_topic.strip(),
                     region=region,
@@ -262,6 +262,8 @@ elif page == "Researcher Agent":
                     lines.extend([
                         f"{index}. {item['title']}",
                         f"   Source: {item['source']} | Published: {item['published']}",
+                        f"   Topic relevance: {item.get('relevance_score', 0)}% ({item.get('relevance_label', 'Unrated')})",
+                        f"   Summary: {item.get('summary', '')[:400]}",
                         f"   Link: {item['url']}"
                     ])
                 lines.extend([
@@ -299,14 +301,21 @@ elif page == "Researcher Agent":
                     "sources": [{"title": item["title"], "url": item["url"]} for item in results],
                     "date": datetime.now().strftime("%d-%m-%Y")
                 }
-                st.success(f"Research completed: {len(results)} public items collected.")
+                st.success(f"Research completed: {len(results)} relevant public items collected.")
+                st.caption(
+                    "Relevance score measures keyword overlap with your topic only. "
+                    "It does not measure views, engagement, credibility or virality."
+                )
                 st.markdown("### Public-source findings")
                 for item in results:
                     st.markdown(
                         f"- **[{item['title']}]({item['url']})**  \n"
-                        f"  <small>{item['source']} · {item['published']}</small>",
-                        unsafe_allow_html=True
+                        f"  {item['source']} · {item['published']} · "
+                        f"Topic relevance: **{item.get('relevance_score', 0)}% "
+                        f"({item.get('relevance_label', 'Unrated')})**"
                     )
+                    if item.get("summary"):
+                        st.caption(item["summary"][:400])
                 st.markdown("### Content opportunities and video starters")
                 st.markdown(research_text.split("CONTENT OPPORTUNITIES", 1)[1])
                 st.download_button(
@@ -411,7 +420,7 @@ elif page == "Settings":
     else:
         st.error("Gemini API Secret: Not detected")
 
-    st.write("Version: 1.4")
+    st.write("Version: 1.5")
 
 st.divider()
 
