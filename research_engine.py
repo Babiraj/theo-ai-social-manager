@@ -23,7 +23,7 @@ STOP_WORDS = {
 def _clean_text(value):
     value = unescape(value or "")
     value = re.sub(r"<[^>]+>", " ", value)
-    return re.sub(r"\\s+", " ", value).strip()
+    return re.sub(r"\s+", " ", value).strip()
 
 
 def _tokens(value):
@@ -124,7 +124,7 @@ def research_web_sources(topic, region="India", platform="All platforms", limit=
         try:
             for item in _fetch_feed(url, source_name, limit=max(limit, 20)):
                 canonical_url = item["url"].split("?")[0].rstrip("/")
-                normalized_title = re.sub(r"\\W+", "", item["title"].lower())
+                normalized_title = re.sub(r"\W+", "", item["title"].lower())
                 key = canonical_url or normalized_title
                 if key in seen:
                     continue
