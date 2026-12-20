@@ -203,11 +203,21 @@ Requirements:
                         )
 
             except Exception as e:
-                st.error(
-                    "Gemini request failed. Check your API key, API access, "
-                    "model availability and quota. Technical detail: "
-                    + str(e)
-                )
+                error_text = str(e)
+                if "429" in error_text or "RESOURCE_EXHAUSTED" in error_text.upper():
+                    st.error(
+                        "Gemini quota/rate limit reached (429). This is an API "
+                        "usage limit, not a problem with the Researcher Agent. "
+                        "Wait for the quota window to reset or use the free RSS "
+                        "Researcher Agent while Gemini is unavailable."
+                    )
+                    with st.expander("Technical details"):
+                        st.code(error_text)
+                else:
+                    st.error(
+                        "Gemini request failed. Check your API key, API access "
+                        "and model availability. Technical detail: " + error_text
+                    )
 
 
 elif page == "Researcher Agent":
@@ -411,7 +421,7 @@ elif page == "Settings":
     else:
         st.error("Gemini API Secret: Not detected")
 
-    st.write("Version: 1.4")
+    st.write("Version: 1.5")
 
 st.divider()
 
