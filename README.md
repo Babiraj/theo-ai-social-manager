@@ -26,4 +26,4 @@ GEMINI_API_KEY = "your_key_here"
 The Researcher Agent collects public RSS items. RSS search results are not proof of virality, audience demand, or factual accuracy. Check original links and dates before using claims in published content. RSS availability depends on the external providers and network access; no paid API is required by this module.
 
 ## Version
-1.5 — RSS region/query handling and parsing improvements.
+1.6 — Adds 7/30/90-day freshness filtering, excludes undated or out-of-window RSS items, and correctly queries both India and Global Google News feeds when India + Global is selected.
