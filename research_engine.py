@@ -4,7 +4,7 @@ Retrieves public Google News and Reddit RSS search items. It does not claim
 that results are viral, representative, or statistically trending. Verify
 claims and publication dates at the original sources before publishing.
 """
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from html import unescape
 from urllib.parse import quote_plus
@@ -12,7 +12,7 @@ from urllib.request import Request, urlopen
 import re
 import xml.etree.ElementTree as ET
 
-USER_AGENT = "THEO-AI-Social-Manager/1.5 (public RSS reader)"
+USER_AGENT = "THEO-AI-Social-Manager/1.6 (public RSS reader)"
 
 
 def _clean_text(value):
@@ -68,8 +68,19 @@ def _google_news_url(encoded_query, country):
             + "&hl=en-US&gl=US&ceid=US:en")
 
 
-def research_web_sources(topic, region="India", platform="All platforms", limit=15):
-    """Search public RSS feeds without Gemini Search Grounding or an API key."""
+def research_web_sources(
+    topic,
+    region="India",
+    platform="All platforms",
+    freshness_days=30,
+    limit=15,
+):
+    """Search public RSS feeds and retain only verifiably dated recent items.
+
+    India + Global queries both regional Google News feeds. Items without a
+    parseable publication date are excluded because their freshness cannot
+    be verified.
+    """
     topic = " ".join((topic or "").split())
     if not topic:
         return {"results": [], "errors": ["Enter a research topic."], "query": ""}
@@ -106,9 +117,26 @@ def research_web_sources(topic, region="India", platform="All platforms", limit=
         except Exception as exc:
             errors.append(f"{source_name}: {type(exc).__name__}: {exc}")
 
-    # Parseable dates sort newest-first; undated/unparseable entries follow.
+    # Enforce freshness after retrieval. Undated items are excluded rather
+    # than being presented as recent without evidence.
+    try:
+        freshness_days = int(freshness_days)
+    except (TypeError, ValueError):
+        freshness_days = 30
+    if freshness_days not in (7, 30, 90):
+        freshness_days = 30
+
+    now = datetime.now(timezone.utc).timestamp()
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=freshness_days)).timestamp()
+    results = [
+        item for item in results
+        if item["_sort_timestamp"] is not None
+        and cutoff <= item["_sort_timestamp"] <= now + 86400
+    ]
+
+    # Newest verified items first.
     results.sort(
-        key=lambda item: item["_sort_timestamp"] if item["_sort_timestamp"] is not None else float("-inf"),
+        key=lambda item: item["_sort_timestamp"],
         reverse=True,
     )
     for item in results:
