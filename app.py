@@ -339,8 +339,21 @@ elif page == "Researcher Agent":
                 )
             else:
                 st.warning("No RSS results were returned. Try a broader topic or retry later.")
+            source_status = research_data.get("source_status", [])
+            if source_status:
+                st.markdown("### Source connection status")
+                for source in source_status:
+                    if source["status"] == "error":
+                        st.error(f'{source["source"]}: connection failed — {source.get("error", "Unknown error")}')
+                    elif source["status"] == "empty":
+                        st.warning(f'{source["source"]}: connected, but no RSS items were returned.')
+                    else:
+                        st.success(
+                            f'{source["source"]}: {source["items_received"]} items received; '
+                            f'{source["unique_items_added"]} unique items added.'
+                        )
             if errors:
-                with st.expander("Source connection details"):
+                with st.expander("Technical source errors"):
                     for error in errors:
                         st.caption(error)
 
@@ -433,11 +446,11 @@ elif page == "Settings":
     else:
         st.error("Gemini API Secret: Not detected")
 
-    st.write("Version: 1.6")
+    st.write("Version: 1.7")
 
 st.divider()
 
 st.caption(
-    "THEO AI SOCIAL MEDIA MANAGER | "
+    "THEO AI SOCIAL MEDIA MANAGER v1.7 | "
     + datetime.now().strftime("%d-%m-%Y")
 )
