@@ -22,7 +22,7 @@ MAX_RETRY_AFTER = 8
 def _clean_text(value):
     value = unescape(value or "")
     value = re.sub(r"<[^>]+>", " ", value)
-    return re.sub(r"\\s+", " ", value).strip()
+    return re.sub(r"\s+", " ", value).strip()
 
 
 def _published_value(raw_date):
