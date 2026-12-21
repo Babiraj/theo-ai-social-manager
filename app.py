@@ -240,19 +240,29 @@ elif page == "Researcher Agent":
         "Research for platform",
         ["YouTube Shorts", "Instagram Reels", "YouTube", "All platforms"]
     )
+    freshness_label = st.selectbox(
+        "Freshness",
+        ["Last 7 days", "Last 30 days", "Last 90 days"],
+        index=1
+    )
+    freshness_days = {
+        "Last 7 days": 7,
+        "Last 30 days": 30,
+        "Last 90 days": 90
+    }[freshness_label]
 
-    st.info("This free mode reads public Google News and Reddit RSS search results. It reports recent source items, not verified viral rankings or engagement trends.")
+    st.info("This free mode reads public Google News and Reddit RSS search results. Only items with a verifiable publication date inside the selected freshness window are shown. Results are not verified viral rankings or engagement trends.")
 
     if st.button("🌐 Run free research", type="primary"):
         if not research_topic.strip():
             st.warning("Enter a topic to research.")
         else:
             with st.spinner("Researcher Agent is checking public RSS sources..."):
-                region = "India" if research_region in ["India", "India + Global"] else "Global"
                 research_data = research_web_sources(
                     research_topic.strip(),
-                    region=region,
+                    region=research_region,
                     platform=research_platform,
+                    freshness_days=freshness_days,
                     limit=15
                 )
 
@@ -265,8 +275,9 @@ elif page == "Researcher Agent":
                     f"Topic: {research_topic}",
                     f"Audience: {research_region}",
                     f"Platform: {research_platform}",
+                    f"Freshness: {freshness_label}",
                     "",
-                    "PUBLIC SOURCE FINDINGS (recent RSS items; not a viral ranking):"
+                    "PUBLIC SOURCE FINDINGS (date-filtered RSS items; not a viral ranking):"
                 ]
                 for index, item in enumerate(results, 1):
                     lines.extend([
@@ -305,6 +316,7 @@ elif page == "Researcher Agent":
                     "topic": research_topic,
                     "region": research_region,
                     "platform": research_platform,
+                    "freshness": freshness_label,
                     "text": research_text,
                     "sources": [{"title": item["title"], "url": item["url"]} for item in results],
                     "date": datetime.now().strftime("%d-%m-%Y")
@@ -421,7 +433,7 @@ elif page == "Settings":
     else:
         st.error("Gemini API Secret: Not detected")
 
-    st.write("Version: 1.5")
+    st.write("Version: 1.6")
 
 st.divider()
 
