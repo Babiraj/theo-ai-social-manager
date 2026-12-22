@@ -10,10 +10,11 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote_plus
 from urllib.request import Request, urlopen
 import re
+from difflib import SequenceMatcher
 import time
 import xml.etree.ElementTree as ET
 
-USER_AGENT = "THEO-AI-Social-Manager/1.7 (+public RSS reader)"
+USER_AGENT = "THEO-AI-Social-Manager/1.8 (+public RSS reader)"
 MAX_ATTEMPTS = 3
 BACKOFF_SECONDS = (1, 3, 6)
 MAX_RETRY_AFTER = 8
@@ -144,6 +145,71 @@ def _google_news_url(encoded_query, country):
     )
 
 
+_STOP_WORDS = {"a","an","and","are","as","at","be","by","for","from","how","in","is","it","of","on","or","the","to","what","when","with","you","your","youtube","shorts","reels","instagram"}
+
+def _tokens(value):
+    return {t for t in re.findall(r"[a-z0-9]+", _clean_text(value).lower()) if len(t) > 1 and t not in _STOP_WORDS}
+
+def relevance_score(topic, title, summary=""):
+    """Explainable 0-100 lexical topic-match score."""
+    terms = _tokens(topic)
+    if not terms:
+        return 0
+    title_match = len(terms & _tokens(title)) / len(terms)
+    summary_match = len(terms & _tokens(summary)) / len(terms)
+    return round(100 * min(1.0, 0.75 * title_match + 0.25 * summary_match))
+
+def relevance_label(score):
+    return "High" if score >= 65 else ("Medium" if score >= 30 else "Low")
+
+def source_assessment(source, url=""):
+    label = (source or "").lower()
+    match = re.search(r"https?://([^/]+)", url or "")
+    host = match.group(1).lower() if match else ""
+    if "reddit" in label or "reddit.com" in host:
+        return {"source_type": "Community discussion", "source_note": "User-generated discussion; claims need independent checking."}
+    if "google news" in label or "news.google.com" in host:
+        return {"source_type": "News aggregator", "source_note": "Publisher varies by article; open the original link to assess it."}
+    return {"source_type": "Other public source", "source_note": "Publisher identity and editorial standards not independently assessed."}
+
+def _title_similarity(left, right):
+    a, b = _tokens(left), _tokens(right)
+    if not a or not b:
+        return 0.0
+    overlap = len(a & b) / len(a | b)
+    sequence = SequenceMatcher(None, _clean_text(left).lower(), _clean_text(right).lower()).ratio()
+    return max(overlap, sequence)
+
+def enrich_research_results(results, topic):
+    """Add relevance/source descriptors and flag, but never remove, near duplicates."""
+    enriched = []
+    for original in results:
+        item = dict(original)
+        score = relevance_score(topic, item.get("title", ""), item.get("summary", ""))
+        item["relevance_score"] = score
+        item["relevance_label"] = relevance_label(score)
+        item.update(source_assessment(item.get("source", ""), item.get("url", "")))
+        item["possible_duplicate"] = False
+        enriched.append(item)
+    group = 0
+    assigned = set()
+    for i, item in enumerate(enriched):
+        if i in assigned:
+            continue
+        matches = [i]
+        for j in range(i + 1, len(enriched)):
+            if j not in assigned and _title_similarity(item.get("title", ""), enriched[j].get("title", "")) >= 0.82:
+                matches.append(j)
+        if len(matches) > 1:
+            group += 1
+            for j in matches:
+                enriched[j]["possible_duplicate"] = True
+                enriched[j]["possible_duplicate_group"] = group
+                assigned.add(j)
+        else:
+            assigned.add(i)
+    return enriched
+
 def research_web_sources(
     topic,
     region="India",
@@ -250,6 +316,8 @@ def research_web_sources(
 
     for item in results:
         item.pop("_sort_timestamp", None)
+    results = enrich_research_results(results, topic)
+    results.sort(key=lambda item: (item["relevance_score"], item.get("published", "")), reverse=True)
 
     return {
         "results": results[:max(1, int(limit))],
