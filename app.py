@@ -324,9 +324,16 @@ elif page == "Researcher Agent":
                 st.success(f"Research completed: {len(results)} public items collected.")
                 st.markdown("### Public-source findings")
                 for item in results:
+                    duplicate_note = (
+                        f" · Possible duplicate group {item['possible_duplicate_group']}"
+                        if item.get("possible_duplicate") else ""
+                    )
                     st.markdown(
-                        f"- **[{item['title']}]({item['url']})**  \n"
-                        f"  <small>{item['source']} · {item['published']}</small>",
+                        f"- **[{item['title']}]({item['url']})**  \\n"
+                        f"  <small>{item['source']} · {item['published']} · "
+                        f"Relevance: {item['relevance_score']}/100 ({item['relevance_label']})"
+                        f" · {item['source_type']}{duplicate_note}</small>  \\n"
+                        f"  <small>{item['source_note']}</small>",
                         unsafe_allow_html=True
                     )
                 st.markdown("### Content opportunities and video starters")
@@ -446,11 +453,11 @@ elif page == "Settings":
     else:
         st.error("Gemini API Secret: Not detected")
 
-    st.write("Version: 1.7")
+    st.write("Version: 1.8")
 
 st.divider()
 
 st.caption(
-    "THEO AI SOCIAL MEDIA MANAGER v1.7 | "
+    "THEO AI SOCIAL MEDIA MANAGER v1.8 | "
     + datetime.now().strftime("%d-%m-%Y")
 )

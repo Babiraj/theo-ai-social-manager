@@ -82,5 +82,29 @@ class ResearchEngineTests(unittest.TestCase):
         sleep_mock.assert_called_once()
 
 
+    def test_relevance_score_and_label(self):
+        score = research_engine.relevance_score("fitness bodybuilding", "Fitness bodybuilding training", "")
+        self.assertGreaterEqual(score, 65)
+        self.assertEqual(research_engine.relevance_label(score), "High")
+
+    def test_empty_topic_scores_zero(self):
+        self.assertEqual(research_engine.relevance_score(" ", "Any title"), 0)
+
+    def test_reddit_is_community_discussion(self):
+        result = research_engine.source_assessment("Reddit public RSS", "https://www.reddit.com/r/fitness")
+        self.assertEqual(result["source_type"], "Community discussion")
+
+    def test_duplicates_are_flagged_not_removed(self):
+        items = [
+            {"title": "Beginner Fitness Training Tips", "url": "https://a.test/1"},
+            {"title": "Beginner Fitness Training Tips!", "url": "https://b.test/2"},
+            {"title": "World news update", "url": "https://c.test/3"},
+        ]
+        result = research_engine.enrich_research_results(items, "fitness")
+        self.assertEqual(len(result), 3)
+        self.assertTrue(result[0]["possible_duplicate"])
+        self.assertTrue(result[1]["possible_duplicate"])
+        self.assertFalse(result[2]["possible_duplicate"])
+
 if __name__ == "__main__":
     unittest.main()
