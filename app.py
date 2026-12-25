@@ -345,24 +345,56 @@ elif page == "Researcher Agent":
                     mime="text/plain"
                 )
             else:
-                st.warning("No RSS results were returned. Try a broader topic or retry later.")
+                diagnostics = research_data.get("pipeline_diagnostics", {})
+                if research_data.get("research_status") == "error":
+                    st.error(
+                        "Research failed because every RSS source request failed. "
+                        "Check provider/network availability and retry."
+                    )
+                elif diagnostics.get("items_received", 0):
+                    st.warning(
+                        "RSS items were received, but none passed the publication-date "
+                        "and freshness checks. "
+                        f'{diagnostics.get("items_missing_publication_date", 0)} had no '
+                        "publication date; "
+                        f'{diagnostics.get("items_with_unusable_publication_date", 0)} had '
+                        "an unusable date; "
+                        f'{diagnostics.get("items_outside_freshness_window", 0)} had a '
+                        "date outside the selected window. Try a wider window or "
+                        "a broader topic."
+                    )
+                else:
+                    st.warning(
+                        "No RSS items matched this search. Try a broader topic or retry later."
+                    )
             source_status = research_data.get("source_status", [])
             if source_status:
-                st.markdown("### Source connection status")
+                st.markdown("### Source request status")
                 for source in source_status:
                     if source["status"] == "error":
-                        st.error(f'{source["source"]}: connection failed — {source.get("error", "Unknown error")}')
+                        st.error(f'{source["source"]}: request failed — {source.get("error", "Unknown error")}')
                     elif source["status"] == "empty":
-                        st.warning(f'{source["source"]}: connected, but no RSS items were returned.')
+                        st.warning(f'{source["source"]}: request succeeded, but no RSS items were returned.')
                     else:
                         st.success(
-                            f'{source["source"]}: {source["items_received"]} items received; '
+                            f'{source["source"]}: request succeeded; {source["items_received"]} items received; '
                             f'{source["unique_items_added"]} unique items added.'
                         )
-            if errors:
+                    if source.get("fallback_used"):
+                        st.caption("A fallback Reddit RSS endpoint was used.")
+            attempt_errors = [
+                f'{source["source"]}: {attempt_error}'
+                for source in source_status
+                for attempt_error in source.get("attempt_errors", [])
+            ]
+            if errors or attempt_errors:
                 with st.expander("Technical source errors"):
-                    for error in errors:
+                    for error in dict.fromkeys(errors + attempt_errors):
                         st.caption(error)
+            diagnostics = research_data.get("pipeline_diagnostics")
+            if diagnostics:
+                with st.expander("Research pipeline diagnostics"):
+                    st.json(diagnostics)
 
     if st.session_state.research:
         st.divider()
@@ -453,11 +485,11 @@ elif page == "Settings":
     else:
         st.error("Gemini API Secret: Not detected")
 
-    st.write("Version: 1.8")
+    st.write("Version: 1.9")
 
 st.divider()
 
 st.caption(
-    "THEO AI SOCIAL MEDIA MANAGER v1.8 | "
+    "THEO AI SOCIAL MEDIA MANAGER v1.9 | "
     + datetime.now().strftime("%d-%m-%Y")
 )

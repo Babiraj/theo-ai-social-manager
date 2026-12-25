@@ -14,7 +14,7 @@ from difflib import SequenceMatcher
 import time
 import xml.etree.ElementTree as ET
 
-USER_AGENT = "THEO-AI-Social-Manager/1.8 (+public RSS reader)"
+USER_AGENT = "THEO-AI-Social-Manager/1.9 (+public RSS reader)"
 MAX_ATTEMPTS = 3
 BACKOFF_SECONDS = (1, 3, 6)
 MAX_RETRY_AFTER = 8
@@ -44,6 +44,20 @@ def _published_value(raw_date):
             return parsed.strftime("%Y-%m-%d %H:%M UTC"), parsed.timestamp()
         except (TypeError, ValueError, OverflowError):
             return raw_date.strip(), None
+
+
+def _publication_date(node):
+    for tag in (
+        "pubDate",
+        "{http://purl.org/dc/elements/1.1/}date",
+        "{http://purl.org/dc/terms/}date",
+        "{http://www.w3.org/2005/Atom}published",
+        "{http://www.w3.org/2005/Atom}updated",
+    ):
+        value = node.findtext(tag)
+        if value and value.strip():
+            return value.strip()
+    return ""
 
 
 def _retry_delay(exc, attempt):
@@ -94,6 +108,9 @@ def _fetch_feed(url, source_name, timeout=12, limit=12):
         raise last_error or RuntimeError("RSS request returned no data")
 
     root = ET.fromstring(payload)
+    root_name = root.tag.rsplit("}", 1)[-1].lower()
+    if root_name not in {"rss", "rdf", "feed"}:
+        raise ET.ParseError(f"Unsupported RSS/Atom document root: {root.tag}")
     nodes = root.findall(".//item")
     if not nodes:
         nodes = root.findall(".//{http://www.w3.org/2005/Atom}entry")
@@ -113,12 +130,7 @@ def _fetch_feed(url, source_name, timeout=12, limit=12):
             or node.findtext("{http://www.w3.org/2005/Atom}summary")
             or node.findtext("{http://www.w3.org/2005/Atom}content")
         )
-        raw_date = (
-            node.findtext("pubDate")
-            or node.findtext("{http://www.w3.org/2005/Atom}published")
-            or node.findtext("{http://www.w3.org/2005/Atom}updated")
-            or ""
-        ).strip()
+        raw_date = _publication_date(node)
         if not title or not link:
             continue
         published, sort_timestamp = _published_value(raw_date)
@@ -225,6 +237,20 @@ def research_web_sources(
             "errors": ["Enter a research topic."],
             "source_status": [],
             "query": "",
+            "research_status": "error",
+            "pipeline_diagnostics": {
+                "items_received": 0,
+                "unique_items": 0,
+                "items_removed_by_url_deduplication": 0,
+                "items_with_publication_date": 0,
+                "items_missing_publication_date": 0,
+                "items_with_unusable_publication_date": 0,
+                "items_within_freshness_window": 0,
+                "items_outside_freshness_window": 0,
+                "items_scored_for_relevance": 0,
+                "possible_duplicate_items": 0,
+                "items_returned": 0,
+            },
         }
 
     try:
@@ -260,7 +286,10 @@ def research_web_sources(
     ]
     source_specs.append((
         "Reddit public RSS",
-        lambda q: f"https://www.reddit.com/search.rss?q={quote_plus(q)}&sort=new&t={reddit_window}",
+        lambda q: [
+            f"https://www.reddit.com/search.rss?q={quote_plus(q)}&sort=new&t={reddit_window}",
+            f"https://old.reddit.com/search.rss?q={quote_plus(q)}&sort=new&t={reddit_window}",
+        ],
     ))
 
     all_items, errors, source_status = [], [], []
@@ -270,19 +299,27 @@ def research_web_sources(
     for source_name, url_builder in source_specs:
         source_items = []
         used_query = queries[0]
-        failure = None
+        failures = []
+        request_succeeded = False
+        used_fallback = False
         for query_index, candidate in enumerate(queries):
             used_query = candidate
-            try:
-                source_items = _fetch_feed(
-                    url_builder(candidate),
-                    source_name,
-                    limit=per_feed_limit,
-                )
-                if source_items or query_index == len(queries) - 1:
+            urls = url_builder(candidate)
+            if isinstance(urls, str):
+                urls = [urls]
+            for url_index, url in enumerate(urls):
+                try:
+                    source_items = _fetch_feed(
+                        url,
+                        source_name,
+                        limit=per_feed_limit,
+                    )
+                    request_succeeded = True
+                    used_fallback = used_fallback or url_index > 0
                     break
-            except Exception as exc:
-                failure = f"{type(exc).__name__}: {exc}"
+                except (URLError, TimeoutError, OSError, ET.ParseError, RuntimeError) as exc:
+                    failures.append(f"{url}: {type(exc).__name__}: {exc}")
+            if source_items or query_index == len(queries) - 1:
                 break
 
         added = 0
@@ -295,34 +332,82 @@ def research_web_sources(
 
         status = {
             "source": source_name,
-            "status": "error" if failure else ("success" if source_items else "empty"),
+            "status": "error" if failures and not request_succeeded else (
+                "success" if source_items else "empty"
+            ),
             "items_received": len(source_items),
             "unique_items_added": added,
             "query_used": used_query,
         }
-        if failure:
-            status["error"] = failure
-            errors.append(f"{source_name}: {failure}")
+        if used_fallback:
+            status["fallback_used"] = True
+        if failures:
+            status["attempt_errors"] = failures
+        if failures and not request_succeeded:
+            status["error"] = failures[-1]
+            errors.append(f"{source_name}: {failures[-1]}")
         source_status.append(status)
 
     now = datetime.now(timezone.utc).timestamp()
     cutoff = (datetime.now(timezone.utc) - timedelta(days=freshness_days)).timestamp()
-    results = [
-        item for item in all_items
-        if item["_sort_timestamp"] is not None
-        and cutoff <= item["_sort_timestamp"] <= now + 86400
-    ]
+    dated_items = [item for item in all_items if item["_sort_timestamp"] is not None]
+    missing_date_count = sum(
+        item.get("published") == "Date not supplied" for item in all_items
+    )
+    results = [item for item in dated_items if cutoff <= item["_sort_timestamp"] <= now + 86400]
+    fresh_item_count = len(results)
     results.sort(key=lambda item: item["_sort_timestamp"], reverse=True)
+
+    for status in source_status:
+        source_items = [item for item in all_items if item["source"] == status["source"]]
+        status["items_with_publication_date"] = sum(
+            item["_sort_timestamp"] is not None for item in source_items
+        )
+        status["items_within_freshness_window"] = sum(
+            item in results for item in source_items
+        )
+        status["items_outside_freshness_window"] = (
+            status["items_with_publication_date"]
+            - status["items_within_freshness_window"]
+        )
 
     for item in results:
         item.pop("_sort_timestamp", None)
     results = enrich_research_results(results, topic)
     results.sort(key=lambda item: (item["relevance_score"], item.get("published", "")), reverse=True)
+    possible_duplicate_count = sum(item["possible_duplicate"] for item in results)
+    results = results[:max(1, int(limit))]
+    for status in source_status:
+        status["items_returned"] = sum(
+            item["source"] == status["source"] for item in results
+        )
+    source_errors = sum(status["status"] == "error" for status in source_status)
+    research_status = "success" if results else (
+        "error" if source_status and source_errors == len(source_status) else "empty"
+    )
 
     return {
-        "results": results[:max(1, int(limit))],
+        "results": results,
         "errors": errors,
         "source_status": source_status,
         "query": query,
         "freshness_days": freshness_days,
+        "research_status": research_status,
+        "pipeline_diagnostics": {
+            "items_received": sum(status["items_received"] for status in source_status),
+            "unique_items": len(all_items),
+            "items_removed_by_url_deduplication": (
+                sum(status["items_received"] for status in source_status) - len(all_items)
+            ),
+            "items_with_publication_date": len(dated_items),
+            "items_missing_publication_date": missing_date_count,
+            "items_with_unusable_publication_date": (
+                len(all_items) - len(dated_items) - missing_date_count
+            ),
+            "items_within_freshness_window": fresh_item_count,
+            "items_outside_freshness_window": len(dated_items) - fresh_item_count,
+            "items_scored_for_relevance": fresh_item_count,
+            "possible_duplicate_items": possible_duplicate_count,
+            "items_returned": len(results),
+        },
     }
