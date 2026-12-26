@@ -94,6 +94,97 @@ class ResearchEngineTests(unittest.TestCase):
         self.assertIn("sports nutrition research", query_list)
         self.assertIn("nutrition for athletes", query_list)
 
+    def test_relevant_exercise_science_articles_require_exercise_evidence(self):
+        relevant = research_engine.relevance_assessment(
+            "Exercise Science",
+            "Exercise physiology trial measures resistance training adaptation",
+        )
+        relevant_without_label = research_engine.relevance_assessment(
+            "Exercise Science",
+            "Biomechanics study of physical activity",
+        )
+        relevant_variants = (
+            "Progressive resistance exercise improves power",
+            "Aerobic exercise adaptations in adults",
+            "Hypertrophy following resistance exercise",
+            "VO₂ max changes after endurance conditioning",
+        )
+        for title in relevant_variants:
+            assessment = research_engine.relevance_assessment(
+                "Exercise Science", title
+            )
+            self.assertGreaterEqual(assessment["score"], 40)
+        self.assertGreaterEqual(relevant["score"], 40)
+        self.assertGreaterEqual(relevant_without_label["score"], 40)
+        self.assertTrue(
+            any(
+                term in relevant["matched_terms"]
+                for term in ("exercise physiology", "resistance", "training")
+            )
+        )
+
+    def test_exercise_science_rejects_unrelated_generic_words(self):
+        unrelated = (
+            "Health science research about global population trends",
+            "India fitness and YouTube health science news",
+            "Clinical research study on urban planning",
+        )
+        for title in unrelated:
+            assessment = research_engine.relevance_assessment(
+                "Exercise Science", title
+            )
+            self.assertEqual(assessment["score"], 0)
+            self.assertFalse(assessment["matched_terms"])
+
+    def test_exercise_science_rejects_research_or_study_only_articles(self):
+        for title in (
+            "New research released",
+            "A study of community outcomes",
+            "Health research and science update",
+        ):
+            assessment = research_engine.relevance_assessment(
+                "Exercise Science", title
+            )
+            self.assertEqual(assessment["score"], 0)
+            self.assertIn(
+                "exercise-specific evidence",
+                assessment["reason"],
+            )
+
+    def test_exercise_science_rejects_misleading_keyword_combinations(self):
+        misleading = (
+            "Science research combines health and fitness policy",
+            "Study finds health and science trends in India",
+            "Fitness research science study about entertainment",
+            "Employee training and health study",
+            "Stock options exercise for employees",
+            "Endurance of the global economy",
+        )
+        for title in misleading:
+            assessment = research_engine.relevance_assessment(
+                "Exercise Science", title
+            )
+            self.assertEqual(assessment["score"], 0)
+
+    @patch("research_engine._fetch_feed")
+    def test_unrelated_exercise_science_items_cannot_pass_at_zero_threshold(self, fetch):
+        fetch.return_value = [
+            self.item(
+                "Health research study on global science policy",
+                "https://example.test/unrelated",
+            )
+        ]
+        result = research_engine.research_web_sources(
+            "Exercise Science",
+            freshness_days=7,
+            minimum_relevance=0,
+        )
+        self.assertEqual(result["results"], [])
+        self.assertEqual(
+            result["pipeline_diagnostics"]["items_rejected_by_relevance"],
+            1,
+        )
+
     def test_relevance_threshold_separates_label_and_acceptance(self):
         items = [self.item(
             "Resistance training increases strength",

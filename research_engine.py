@@ -38,8 +38,50 @@ _FITNESS_CATEGORIES = {
     },
     "Exercise Science": {
         "match": ("exercise science", "exercise physiology", "sports science"),
-        "terms": ("exercise science", "exercise physiology", "training adaptation", "study", "research"),
+        "terms": (
+            "exercise science",
+            "exercise physiology",
+            "training adaptation",
+            "physical activity",
+            "exercise",
+            "workout",
+            "training",
+            "biomechanics",
+            "kinesiology",
+            "motor learning",
+            "endurance",
+            "resistance training",
+        ),
         "queries": ("exercise science research", "exercise physiology study"),
+        "evidence_terms": (
+            "exercise science",
+            "exercise physiology",
+            "sports science",
+            "training adaptation",
+            "physical activity",
+            "exercise training",
+            "exercise program",
+            "exercise intervention",
+            "resistance exercise",
+            "aerobic exercise",
+            "exercise adaptation",
+            "progressive resistance",
+            "muscle hypertrophy",
+            "muscle strength",
+            "workout routine",
+            "biomechanics",
+            "kinesiology",
+            "motor learning",
+            "endurance training",
+            "resistance training",
+            "strength training",
+            "cardiorespiratory fitness",
+            "muscular strength",
+            "sports performance",
+            "athletic performance",
+            "body composition",
+            "vo2 max",
+        ),
     },
     "Sports Nutrition": {
         "match": ("sports nutrition", "exercise nutrition", "athlete nutrition"),
@@ -243,6 +285,10 @@ _STOP_WORDS = {
     "instagram", "india", "global", "fitness",
 }
 
+_GENERIC_RELEVANCE_TERMS = {
+    "research", "study", "health", "science", "fitness", "india", "youtube",
+}
+
 
 def _tokens(value):
     return {
@@ -264,7 +310,8 @@ def _contains_term(tokens, phrase):
 
 
 def _ordered_tokens(value):
-    return tuple(re.findall(r"[a-z0-9]+", _clean_text(value).lower()))
+    normalized = _clean_text(value).lower().replace("vo₂", "vo2")
+    return tuple(re.findall(r"[a-z0-9]+", normalized))
 
 
 def _topic_profile(topic):
@@ -287,12 +334,41 @@ def _topic_profile(topic):
     return terms, list(dict.fromkeys(related)), list(dict.fromkeys(queries))
 
 
+def _exercise_science_profile(topic):
+    lowered = _clean_text(topic).lower()
+    for name, profile in _FITNESS_CATEGORIES.items():
+        if name == "Exercise Science" and any(
+            phrase in lowered for phrase in profile["match"]
+        ):
+            return profile
+    return None
+
+
+def _exercise_evidence_matches(profile, title_ordered, summary_ordered):
+    evidence_terms = profile.get("evidence_terms", ())
+    title_matches = [
+        phrase for phrase in evidence_terms
+        if _contains_term(title_ordered, phrase)
+    ]
+    summary_matches = [
+        phrase for phrase in evidence_terms
+        if phrase not in title_matches
+        and _contains_term(summary_ordered, phrase)
+    ]
+    return title_matches + summary_matches
+
+
 def relevance_assessment(topic, title, summary=""):
     """Return a relevance score and the matched, topic-specific evidence."""
     direct_terms, related_terms, _ = _topic_profile(topic)
     title_ordered = _ordered_tokens(title)
     summary_ordered = _ordered_tokens(summary)
     title_tokens, summary_tokens = set(title_ordered), set(summary_ordered)
+    exercise_profile = _exercise_science_profile(topic)
+    exercise_matches = (
+        _exercise_evidence_matches(exercise_profile, title_ordered, summary_ordered)
+        if exercise_profile else []
+    )
 
     direct_matches = direct_terms & (title_tokens | summary_tokens)
     direct_title = direct_terms & title_tokens
@@ -319,6 +395,37 @@ def relevance_assessment(topic, title, summary=""):
     )
     score = min(100, max(direct_score, related_score))
     matched = sorted(direct_matches) + related_title + related_summary
+
+    # Exercise Science is evidence-gated: broad publishing terms and
+    # methodology words cannot establish relevance by themselves.
+    if exercise_profile and not exercise_matches:
+        score = 0
+        matched = []
+        reason = (
+            "Exercise Science requires at least one exercise-specific evidence "
+            "term; generic research, study, health or science words are insufficient."
+        )
+        return {
+            "score": score,
+            "matched_terms": [],
+            "reason": reason,
+        }
+
+    generic_matches = {
+        term for term in matched if term in _GENERIC_RELEVANCE_TERMS
+    }
+    if matched and generic_matches and set(matched).issubset(generic_matches):
+        score = 0
+        reason = (
+            "Generic words alone cannot establish topic relevance."
+        )
+        matched = []
+        return {
+            "score": score,
+            "matched_terms": [],
+            "reason": reason,
+        }
+
     if matched:
         reason = "Matched topic-specific terms: " + ", ".join(dict.fromkeys(matched))
     else:
@@ -368,7 +475,9 @@ def enrich_research_results(results, topic, minimum_relevance=DEFAULT_MINIMUM_RE
         item["relevance_score"] = score
         item["relevance_label"] = relevance_label(score)
         item["relevance_matched_terms"] = assessment["matched_terms"]
-        item["relevance_accepted"] = score >= minimum_relevance
+        item["relevance_accepted"] = (
+            score > 0 and score >= minimum_relevance
+        )
         item["rejection_reason"] = (
             "" if item["relevance_accepted"]
             else f'{assessment["reason"]} Score {score} is below minimum {minimum_relevance}.'
