@@ -250,6 +250,13 @@ elif page == "Researcher Agent":
         "Last 30 days": 30,
         "Last 90 days": 90
     }[freshness_label]
+    minimum_relevance = st.slider(
+        "Minimum relevance score",
+        min_value=0,
+        max_value=100,
+        value=40,
+        help="Results below this score are excluded. Generic words alone do not count as topic evidence.",
+    )
 
     st.info("This free mode reads public Google News and Reddit RSS search results. Only items with a verifiable publication date inside the selected freshness window are shown. Results are not verified viral rankings or engagement trends.")
 
@@ -263,7 +270,8 @@ elif page == "Researcher Agent":
                     region=research_region,
                     platform=research_platform,
                     freshness_days=freshness_days,
-                    limit=15
+                    limit=15,
+                    minimum_relevance=minimum_relevance,
                 )
 
             results = research_data["results"]
@@ -328,9 +336,14 @@ elif page == "Researcher Agent":
                         f" · Possible duplicate group {item['possible_duplicate_group']}"
                         if item.get("possible_duplicate") else ""
                     )
+                    publisher = item.get("publisher")
+                    publisher_note = (
+                        f" · Publisher: {publisher}"
+                        if publisher and publisher != item["source"] else ""
+                    )
                     st.markdown(
                         f"- **[{item['title']}]({item['url']})**  \\n"
-                        f"  <small>{item['source']} · {item['published']} · "
+                        f"  <small>{item['source']}{publisher_note} · {item['published']} · "
                         f"Relevance: {item['relevance_score']}/100 ({item['relevance_label']})"
                         f" · {item['source_type']}{duplicate_note}</small>  \\n"
                         f"  <small>{item['source_note']}</small>",
@@ -350,6 +363,12 @@ elif page == "Researcher Agent":
                     st.error(
                         "Research failed because every RSS source request failed. "
                         "Check provider/network availability and retry."
+                    )
+                elif diagnostics.get("items_scored_for_relevance", 0):
+                    st.warning(
+                        "RSS items passed date and freshness checks, but none met "
+                        f"the minimum relevance score of {research_data.get('minimum_relevance', minimum_relevance)}. "
+                        "Try a more specific topic or lower the threshold."
                     )
                 elif diagnostics.get("items_received", 0):
                     st.warning(
@@ -395,6 +414,13 @@ elif page == "Researcher Agent":
             if diagnostics:
                 with st.expander("Research pipeline diagnostics"):
                     st.json(diagnostics)
+                    if diagnostics.get("rejected_items"):
+                        st.caption("Items below the relevance threshold (excluded):")
+                        st.dataframe(
+                            diagnostics["rejected_items"],
+                            use_container_width=True,
+                            hide_index=True,
+                        )
 
     if st.session_state.research:
         st.divider()
@@ -485,11 +511,11 @@ elif page == "Settings":
     else:
         st.error("Gemini API Secret: Not detected")
 
-    st.write("Version: 1.9")
+    st.write("Version: 2.0")
 
 st.divider()
 
 st.caption(
-    "THEO AI SOCIAL MEDIA MANAGER v1.9 | "
+    "THEO AI SOCIAL MEDIA MANAGER v2.0 | "
     + datetime.now().strftime("%d-%m-%Y")
 )

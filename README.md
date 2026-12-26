@@ -1,12 +1,6 @@
 # THEO AI Social Media Manager
 
-Streamlit-based social content workspace for THEOLOGY0.
-
-## Current modules
-- Dashboard and six-agent status view
-- Content Studio (Gemini API; requires `GEMINI_API_KEY` in Streamlit Secrets)
-- Researcher Agent (public Google News and Reddit RSS; no Gemini Search Grounding key required)
-- Approval Center, Analytics placeholder, and Settings
+Streamlit-based social content workspace for THEOLOGY0. Includes the Researcher Agent (Google News and Reddit public RSS) and optional Gemini content generation.
 
 ## Run locally
 
@@ -16,30 +10,32 @@ python -m pip install streamlit
 streamlit run app.py
 ```
 
-Add the Gemini key only through Streamlit Secrets (never commit it):
+Gemini content generation requires `GEMINI_API_KEY` in Streamlit Secrets. The RSS researcher does not require an API key or paid service.
 
-```toml
-GEMINI_API_KEY = "your_key_here"
+## Researcher Agent (v2.0)
+
+- Searches Google News and Reddit RSS with topic/category-specific query variants.
+- Includes focused categories for bodybuilding, muscle growth, gym workouts, exercise science, sports nutrition, fitness supplements, fat loss, strength training, beginner fitness, and fitness industry trends.
+- Applies explainable weighted lexical matching and a configurable minimum score (default 40/100). Generic terms such as “fitness”, “India”, and platform names do not establish relevance by themselves. Below-threshold articles are excluded, with scores and rejection reasons available in diagnostics.
+- Requires a parseable publication date and applies the selected 7/30/90-day window in UTC.
+- Normalizes URLs to remove common tracking parameters before deduplication, and preserves publisher/source attribution.
+- Uses request timeouts, a bounded three-attempt retry policy with exponential backoff and `Retry-After` support for transient responses, and Reddit's `www` / `old` host fallback. Other sources remain available when one source fails.
+- Shows per-source and pipeline counts for received/unique/duplicate items, date handling, freshness, relevance bands, rejected items, requests, retries, source errors, and final results.
+
+### Evidence and limitations
+
+RSS search results are leads, not proof of factual accuracy, popularity, audience demand, or virality. Google News is an aggregator; publisher identity and editorial quality must be assessed at the original link. Reddit is user-generated discussion. Health, nutrition, and exercise claims are not medical advice and require verification against appropriate evidence. When a source is unavailable or no items pass the checks, the researcher reports that condition rather than inventing results.
+
+The relevance engine is lexical and rule-based, not a trained semantic classifier. It can miss relevant stories that use unexpected vocabulary and may need a higher or lower threshold for a particular topic. Reddit can block or rate-limit public RSS requests; retries are bounded and cannot guarantee availability. No live-feed availability or result completeness is guaranteed.
+
+## Tests
+
+All research-engine tests use mocked responses and run without live RSS access:
+
+```bash
+python -m unittest discover -s tests -v
 ```
 
-## Research limitations
-The Researcher Agent collects public RSS items. RSS search results are not proof of virality, audience demand, or factual accuracy. Check original links and dates before using claims in published content. RSS availability depends on the external providers and network access; no paid API is required by this module.
-
-## Research quality intelligence (v1.9)
-- Explainable 0–100 lexical relevance score with High / Medium / Low labels.
-- Source-channel descriptions distinguish community discussions from news aggregators; they do not certify credibility.
-- Likely duplicate headlines are flagged while independent source URLs are retained.
-- 7/30/90-day freshness filtering, timezone normalization and bounded RSS retry handling.
-- Reddit search tries `www.reddit.com` and then `old.reddit.com` independently; a failure on one source does not stop another source.
-- Pipeline diagnostics show received, URL-unique, dated, fresh, relevance-scored and returned item counts. Items without a verifiable date are excluded from freshness-qualified results and counted explicitly.
-- When no results qualify, the Researcher Agent distinguishes an all-source failure from a successfully fetched but empty or freshness-filtered search.
-
-Scores are prioritization aids, not evidence of truth, publisher quality, audience demand, engagement or virality. Review original publishers and verify claims independently.
-
-## v1.9 reliability investigation
-The v1.8 pipeline counted parsed feed items as received and unique before applying a strict date-window filter. Records without a recognized publication date, or outside the selected window, were silently removed; consequently a non-empty source response could produce zero final results without identifying the filtering stage. Relevance was not the cause: it annotates results and does not remove them. v1.9 keeps the verifiable-date requirement, recognizes RSS, Dublin Core and Atom date fields, normalizes timestamps to UTC, and reports counts and exclusion reasons.
-
-Reddit had one hard-coded `www.reddit.com/search.rss` URL and no host fallback. v1.9 tries the equivalent `old.reddit.com` search feed after an endpoint request fails, while retaining per-request retries and timeouts. Source failures are reported as failures, never as connected. Live endpoint reachability depends on provider/network access and is not asserted by the offline test suite.
-
 ## Version
-1.9 — Adds RSS endpoint fallback, explicit research pipeline diagnostics, robust date extraction and honest empty/failure reporting.
+
+2.0 — Topic-aware relevance filtering, fitness research categories, Google News query/publisher improvements, resilient RSS handling, and expanded diagnostics.
